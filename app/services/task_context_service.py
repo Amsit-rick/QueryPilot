@@ -45,10 +45,23 @@ def _sql_lineage(sql: str, allowed_schema: dict[str, set[str]] | None) -> dict[s
         for table in statement.find_all(exp.Table)
         if table.name and str(table.name).lower() not in cte_names
     })
+    def is_order_output_alias(column: exp.Column) -> bool:
+        if column.table:
+            return False
+        order = column.find_ancestor(exp.Order)
+        # Only SELECT-level ORDER BY resolves output aliases here. Do not
+        # suppress physical columns in projections, WHERE, GROUP BY or windows.
+        if order is None or not isinstance(order.parent, exp.Select):
+            return False
+        if column.find_ancestor(exp.Select) is not order.parent:
+            return False
+        aliases = {str(item.alias).lower() for item in order.parent.expressions if isinstance(item, exp.Alias)}
+        return str(column.name).lower() in aliases
+
     columns = sorted({
         str(column.name).lower()
         for column in statement.find_all(exp.Column)
-        if column.name and column.name != "*"
+        if column.name and column.name != "*" and not is_order_output_alias(column)
     })
     if allowed_schema is not None:
         if any(table not in allowed_schema for table in tables):

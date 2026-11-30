@@ -75,4 +75,4 @@ def test_explicit_sql_still_runs_when_registered_model_secret_is_missing():
     assert response.json()["row_count"] > 0
     detail = client.get(f"/api/v1/tasks/{response.json()['task_id']}").json()
     assert detail["steps"][0]["output"]["model"] == "offline-model"
-    assert detail["steps"][0]["output"]["prompt_version"] == "sql-generator-v2"
+    assert detail["steps"][0]["output"]["prompt_version"] == "sql-generator-v3"

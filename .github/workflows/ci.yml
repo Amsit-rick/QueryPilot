@@ -153,6 +153,7 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
+      - run: npm run test:unit
       - run: npm run build
 
   e2e:
@@ -175,28 +176,12 @@ jobs:
       - run: npm ci
         working-directory: frontend
 
-      - name: 启动后端 API（SQLite 模式）
-        env:
-          DATABASE_BACKEND: sqlite
-          AUTH_ENABLED: 'false'
-        run: |
-          python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 &
-          for i in $(seq 1 40); do
-            if curl -sf http://127.0.0.1:8000/health > /dev/null; then
-              echo "API 就绪"
-              exit 0
-            fi
-            sleep 1
-          done
-          echo "API 启动超时"
-          exit 1
-
       - name: 安装 Playwright 浏览器
         run: npx playwright install --with-deps chromium
         working-directory: frontend
 
       - name: 执行 Playwright 用例
-        run: npx playwright test --reporter=line
+        run: npm run test:contracts -- --reporter=line
         working-directory: frontend
 
   release-gate:

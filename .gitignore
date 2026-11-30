@@ -28,3 +28,15 @@ frontend/test-results/
 *简历*.md
 *交接*.md
 HANDOFF.md
+
+# Runtime state, private variants, and desktop build outputs.
+.env.*
+!.env.example
+data/runtime/
+*.log
+desktop/node_modules/
+desktop/src-tauri/target/
+desktop/src-tauri/gen/
+desktop/resources/backend/
+desktop/test-results/
+desktop/playwright-report/

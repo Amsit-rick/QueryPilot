@@ -159,3 +159,21 @@ def test_oracle_home_requires_explicit_portable_configuration(monkeypatch, tmp_p
 
     explicit = tmp_path / "explicit-home"
     assert _resolve_oracle_home(explicit) == explicit
+
+
+def test_oracle_seed_uses_utf8_for_both_pipe_and_client_without_changing_parent_env(monkeypatch, tmp_path):
+    import os
+    from scripts.seed_multimonth_demo_data import _run_oracle_sysdba
+
+    executable = tmp_path / 'sqlplus.exe'
+    executable.touch()
+    calls = []
+    monkeypatch.setenv('NLS_LANG', 'SIMPLIFIED CHINESE_CHINA.ZHS16GBK')
+    monkeypatch.setattr('scripts.seed_multimonth_demo_data.subprocess.run', lambda command, **kwargs: calls.append((command, kwargs)))
+    _run_oracle_sysdba(sqlplus=executable, pdb='ORCLPDB1', merge_sql="SELECT '华东' FROM dual")
+    _, kwargs = calls[0]
+    assert kwargs.get('encoding') == 'utf-8'
+    assert kwargs['env']['NLS_LANG'] == '.AL32UTF8'
+    assert "'华东'" in kwargs['input']
+    assert 'WHENEVER SQLERROR EXIT' in kwargs['input']
+    assert os.environ['NLS_LANG'] == 'SIMPLIFIED CHINESE_CHINA.ZHS16GBK'

@@ -76,6 +76,39 @@ def test_follow_up_context_uses_structured_lineage_without_rows_params_or_raw_sq
     assert "rows" not in serialized
 
 
+def test_order_by_output_alias_preserves_authorized_aggregate_history():
+    detail = _detail([{
+        'question': '先筛选金额不低于4000的记录，再按区域统计笔数和销售额合计',
+        'sql': 'SELECT region, COUNT(*) AS record_count, SUM(amount) AS total_amount FROM sales WHERE amount >= :minimum GROUP BY region ORDER BY total_amount DESC',
+        'columns': ['region', 'record_count', 'total_amount'],
+    }])
+    context = build_follow_up_context(detail, allowed_schema={'sales': {'region', 'amount'}})
+    assert len(context['turns']) == 1
+    assert context['compaction']['filtered_turn_count'] == 0
+    assert context['turns'][0]['lineage']['columns'] == ['amount', 'region']
+    assert '4000' in context['turns'][0]['question']
+
+
+def test_order_alias_does_not_hide_unauthorized_physical_columns():
+    detail = _detail([{
+        'question': 'private payroll question',
+        'sql': 'SELECT salary AS total_amount FROM sales ORDER BY total_amount',
+        'columns': ['total_amount'],
+    }])
+    context = build_follow_up_context(detail, allowed_schema={'sales': {'region', 'amount'}})
+    assert context['turns'] == []
+    assert context['compaction']['filtered_turn_count'] == 1
+
+
+def test_group_by_name_collision_is_not_treated_as_a_safe_order_alias():
+    detail = _detail([{
+        'question': 'private group question',
+        'sql': 'SELECT region AS salary FROM sales GROUP BY salary',
+        'columns': ['salary'],
+    }])
+    assert build_follow_up_context(detail, allowed_schema={'sales': {'region'}})['turns'] == []
+
+
 def test_long_conversation_compacts_old_turns_and_retrieves_relevant_history():
     turns = []
     for index in range(12):

@@ -62,7 +62,7 @@ test('管理员可以配置、检查并诊断外部 MCP Server', async ({ page }
   await expect(page.getByRole('heading', { name: 'MCP Server 管理' })).toBeVisible()
   await page.getByLabel('名称', { exact: true }).fill('Finance MCP')
   await page.getByLabel('Endpoint').fill('https://mcp.example.com/mcp')
-  await page.getByLabel('凭据环境变量').fill('FINANCE_MCP_TOKEN')
+  await page.getByLabel('Secret 引用').fill('FINANCE_MCP_TOKEN')
   await page.getByLabel('允许工具').fill('schema.list\nreport.read')
   await page.getByLabel('请求超时（秒）').fill('8')
   await page.getByLabel('最大并发').fill('3')
@@ -72,6 +72,7 @@ test('管理员可以配置、检查并诊断外部 MCP Server', async ({ page }
   await expect.poll(() => createBody).not.toBeNull()
   expect(createBody).toMatchObject({
     name: 'Finance MCP',
+    auth_type: 'bearer',
     auth_env_ref: 'FINANCE_MCP_TOKEN',
     allowed_tools: ['schema.list', 'report.read'],
     request_timeout_seconds: 8,
@@ -110,7 +111,10 @@ test('管理员可以配置、检查并诊断外部 MCP Server', async ({ page }
     await page.locator('.mcp-admin-page').evaluate(element => { element.scrollTop = 0 })
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
     if (process.env.E2E_CAPTURE_MCP === '1') {
-      await page.screenshot({ path: `test-results/mcp-admin-${width}.png`, fullPage: true })
+      await page.screenshot({ animations: 'disabled', path: `test-results/mcp-admin-${width}.png`, fullPage: true })
+      await page.emulateMedia({colorScheme:'dark'})
+      await page.screenshot({ animations: 'disabled', path: `test-results/mcp-admin-${width}-dark.png`, fullPage: true })
+      await page.emulateMedia({colorScheme:'light'})
     }
   }
   await page.setViewportSize({ width: 1280, height: 900 })

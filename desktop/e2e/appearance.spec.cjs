@@ -1,0 +1,145 @@
+const {test,expect}=require('../../frontend/node_modules/@playwright/test')
+const path=require('node:path')
+const fs=require('node:fs')
+const origin='http://127.0.0.1:17844'
+const output=path.resolve(__dirname,'../../artifacts/ios-ui-20261129')
+fs.mkdirSync(output,{recursive:true})
+const sources=[
+ {id:'sqlite-demo',name:'界面验收 · SQLite',backend:'sqlite',readonly:true},
+ {id:'mysql-main',name:'销售分析 · MySQL',backend:'mysql',readonly:true},
+ {id:'postgres-local',name:'经营数据 · PostgreSQL',backend:'postgres',readonly:true},
+ {id:'oracle-local',name:'业务明细 · Oracle',backend:'oracle',readonly:true},
+ {id:'sqlserver-local',name:'报表服务 · SQL Server',backend:'sqlserver',readonly:true},
+ {id:'clickhouse-local',name:'分析仓库 · ClickHouse',backend:'clickhouse',readonly:true},
+]
+const result={task_id:'design-task',trace_id:'design-result',answer:'各区域销售额统计',columns:['区域','销售额'],rows:[['华东',1284000],['华南',986000],['华北',762000],['西南',548000]],row_count:4,sql:'SELECT region, SUM(amount) FROM sales GROUP BY region',usage:{input_tokens:0,output_tokens:0,total_tokens:0,cost_cny:0,usage_source:'none'}}
+const turns=[{id:'design-result',question:'统计各区域销售额',status:'completed',result}]
+test.beforeEach(async({page})=>{
+ await page.emulateMedia({colorScheme:'light'})
+ await page.addInitScript(()=>!localStorage.getItem('query-pilot-appearance') && localStorage.setItem('query-pilot-appearance','light'))
+ await page.route('**/ready',r=>r.fulfill({json:{status:'ready',database:{connected:true},redis:{required:false}}}))
+ await page.route('**/api/v1/**',r=>{
+  const p=new URL(r.request().url()).pathname
+  if(p.endsWith('/auth/refresh'))return r.fulfill({json:{access_token:'synthetic-ui-fixture-only'}})
+  if(p.endsWith('/auth/me'))return r.fulfill({json:{username:'界面验收账号',roles:['admin'],tenant_id:'ui-fixture',is_active:true}})
+  if(p.endsWith('/data-sources'))return r.fulfill({json:sources})
+  if(p.endsWith('/conversation'))return r.fulfill({json:{task_id:'design-task',datasource_id:'sqlite-demo',title:'区域销售分析',status:'completed',turns}})
+  if(p.endsWith('/branches'))return r.fulfill({json:{branches:[]}})
+  if(p.endsWith('/tasks'))return r.fulfill({json:[{id:'design-task',title:'区域销售分析',status:'completed',datasource_id:'sqlite-demo'}]})
+  return r.fulfill({status:404,json:{detail:'design fixture not implemented'}})
+ })
+})
+test('外观切换支持键盘、刷新保留与跟随系统',async({page})=>{
+ await page.setViewportSize({width:1440,height:1000})
+ await page.goto(origin+'/workspace')
+ await expect(page.getByRole('heading',{name:'你的数据，直接问。'})).toBeVisible()
+ if(process.env.UI_BASELINE==='1')await page.screenshot({animations:'disabled',path:path.join(output,'before-desktop.png')})
+ const appearance=page.getByRole('button',{name:/外观：/})
+ await expect(appearance).toHaveAccessibleName(/浅色/)
+ await appearance.focus()
+ await page.keyboard.press('Enter')
+ await expect(page.locator('html')).toHaveAttribute('data-theme','dark')
+ await page.reload()
+ await expect(page.locator('html')).toHaveAttribute('data-theme','dark')
+ await page.getByRole('button',{name:/外观：/}).click()
+ await expect(page.getByRole('button',{name:/外观：/})).toHaveAccessibleName(/跟随系统/)
+ await page.emulateMedia({colorScheme:'dark'})
+ await expect(page.locator('html')).toHaveAttribute('data-theme','dark')
+ await page.emulateMedia({colorScheme:'light'})
+ await expect(page.locator('html')).toHaveAttribute('data-theme','light')
+ await page.screenshot({animations:'disabled',path:path.join(output,'workspace-light.png')})
+})
+test('窄屏导航可展开、跳转、Escape 关闭且无横向溢出',async({page})=>{
+ await page.setViewportSize({width:390,height:844})
+ await page.goto(origin+'/workspace')
+ await expect(page.getByRole('heading',{name:'你的数据，直接问。'})).toBeVisible()
+ const menu=page.getByRole('button',{name:'打开导航',exact:true})
+ await expect(menu).toBeVisible()
+ await menu.click()
+ await expect(page.getByRole('button',{name:'关闭导航',exact:true})).toHaveAttribute('aria-expanded','true')
+ await page.getByRole('navigation',{name:'工作区导航'}).getByRole('button',{name:/数据源/}).click()
+ await expect(page.getByRole('heading',{name:'数据源管理'})).toBeVisible()
+ await expect(page.getByRole('button',{name:'打开导航',exact:true})).toHaveAttribute('aria-expanded','false')
+ await page.getByRole('button',{name:'打开导航',exact:true}).click()
+ await page.keyboard.press('Escape')
+ await expect(page.getByRole('button',{name:'打开导航',exact:true})).toBeFocused()
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
+ await page.screenshot({animations:'disabled',path:path.join(output,'sources-mobile.png')})
+})
+test('结果页保持对话对齐、图表刻度与表格可读，深浅色和窄屏均可用',async({page})=>{
+ await page.setViewportSize({width:1440,height:1000})
+ await page.goto(origin+'/workspace?task=design-task')
+ await expect(page.getByRole('heading',{name:'各区域销售额统计'})).toBeVisible()
+ await page.getByTestId('chart-kind-select').selectOption('column')
+ await expect(page.getByTestId('chart-configurator').locator('svg')).toBeVisible()
+ const alignment=await page.locator('.conversation-turn').evaluate(el=>({user:el.querySelector('.user-message').getBoundingClientRect().right,assistant:el.querySelector('.assistant-message').getBoundingClientRect().left,width:innerWidth}))
+ expect(alignment.user).toBeGreaterThan(alignment.width/2)
+ expect(alignment.assistant).toBeLessThan(alignment.width/2)
+ await page.locator('.conversation-thread').evaluate(el=>{el.scrollTop=0})
+ await page.screenshot({animations:'disabled',path:path.join(output,'conversation-light.png')})
+ await page.getByRole('button',{name:/外观：/}).click()
+ await expect(page.locator('html')).toHaveAttribute('data-theme','dark')
+ await page.screenshot({animations:'disabled',path:path.join(output,'conversation-dark.png')})
+ await page.setViewportSize({width:375,height:812})
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
+ await expect(page.getByRole('button',{name:'发送追问',exact:true})).toBeVisible()
+ const graph=page.getByRole('region',{name:'可横向滚动的统计图'})
+ await expect(graph).toHaveAttribute('tabindex','0')
+ expect(await graph.evaluate(el=>el.scrollWidth>el.clientWidth)).toBe(true)
+ const tickPixels=await page.locator('.plot-tick-label').first().evaluate(el=>parseFloat(getComputedStyle(el).fontSize)*el.ownerSVGElement.getBoundingClientRect().width/960)
+ expect(tickPixels).toBeGreaterThanOrEqual(11)
+
+ await page.screenshot({animations:'disabled',path:path.join(output,'conversation-mobile-dark.png')})
+ await graph.scrollIntoViewIfNeeded()
+ await page.screenshot({animations:'disabled',path:path.join(output,'conversation-mobile-chart-dark.png')})
+ await graph.evaluate(el=>{el.scrollLeft=el.scrollWidth})
+ expect(await graph.evaluate(el=>el.scrollLeft)).toBeGreaterThan(0)
+
+})
+test('减少动效与主要控件的点击尺寸',async({page})=>{
+ await page.emulateMedia({reducedMotion:'reduce'})
+ await page.goto(origin+'/workspace')
+ await expect(page.getByRole('heading',{name:'你的数据，直接问。'})).toBeVisible()
+ for(const element of [page.getByRole('button',{name:'执行查询',exact:true}),page.getByRole('combobox',{name:'选择数据源',exact:true})]){
+  const bounds=await element.boundingBox()
+  expect(bounds.height).toBeGreaterThanOrEqual(44)
+ }
+ const duration=await page.getByRole('button',{name:'执行查询',exact:true}).evaluate(el=>getComputedStyle(el).transitionDuration)
+ expect(duration.split(',').every(x=>parseFloat(x)<=0.01)).toBe(true)
+})
+
+test('深色控件和图表对比度、键盘排序保持可用',async({page})=>{
+ await page.setViewportSize({width:1440,height:1000})
+ await page.goto(origin+'/workspace?task=design-task')
+ await expect(page.getByRole('heading',{name:'各区域销售额统计'})).toBeVisible()
+ await page.getByRole('button',{name:/外观：/}).click()
+ await expect(page.locator('html')).toHaveAttribute('data-theme','dark')
+ const colors=await page.locator('.appearance-toggle,.console-toggle,.branch-action').evaluateAll(nodes=>nodes.map(el=>{
+  const s=getComputedStyle(el)
+  const rgb=value=>value.match(/[\d.]+/g).slice(0,3).map(Number)
+  const lum=value=>rgb(value).map(x=>{x/=255;return x<=.04045?x/12.92:((x+.055)/1.055)**2.4}).reduce((sum,x,i)=>sum+x*[.2126,.7152,.0722][i],0)
+  const a=lum(s.color),b=lum(s.backgroundColor)
+  return {className:el.className,color:s.color,background:s.backgroundColor,contrast:(Math.max(a,b)+.05)/(Math.min(a,b)+.05)}
+ }))
+ for(const item of colors)expect(item.contrast,item.className).toBeGreaterThanOrEqual(4.5)
+ fs.writeFileSync(path.join(output,'dark-control-contrast.json'),JSON.stringify(colors,null,2))
+ const sort=page.getByRole('columnheader',{name:'销售额',exact:true}).getByRole('button')
+ await sort.click()
+ await expect(page.locator('tbody tr').first().locator('td').nth(1)).toHaveText('548000')
+ await sort.focus();await page.keyboard.press('Enter')
+ await expect(page.locator('tbody tr').first().locator('td').nth(1)).toHaveText('1284000')
+})
+
+test('登录页的标签、外观与窄屏布局',async({page})=>{
+ await page.route('**/api/v1/auth/refresh',r=>r.fulfill({status:401,json:{detail:'synthetic unauthenticated'}}))
+ await page.setViewportSize({width:1440,height:1000})
+ await page.goto(origin+'/workspace')
+ await expect(page.getByLabel('用户名',{exact:true})).toBeVisible()
+ await expect(page.getByLabel('密码',{exact:true})).toBeVisible()
+ await page.screenshot({animations:'disabled',path:path.join(output,'login-light.png')})
+ await page.getByRole('button',{name:/外观：/}).click()
+ await expect(page.locator('html')).toHaveAttribute('data-theme','dark')
+ await page.setViewportSize({width:375,height:812})
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
+ await page.screenshot({animations:'disabled',path:path.join(output,'login-mobile-dark.png')})
+})

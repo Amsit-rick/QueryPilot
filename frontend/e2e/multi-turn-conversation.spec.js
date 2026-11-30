@@ -1,5 +1,12 @@
 import { test, expect } from '@playwright/test'
 
+test.beforeEach(async ({ page }) => {
+  await page.route('**/ready', route => route.fulfill({
+    status: 200, contentType: 'application/json',
+    body: JSON.stringify({ status: 'ready', database: { connected: true }, redis: { required: false } }),
+  }))
+})
+
 function result({question, answer, traceId, followUp, rows}) {
   return {
     task_id: 'task-chat', trace_id: traceId, question, follow_up: followUp,

@@ -12,6 +12,7 @@ const sortKey = ref(null)
 const sortDir = ref(1)
 const columns = computed(() => props.result?.columns || [])
 const rows = computed(() => props.result?.rows || [])
+const numericColumns = computed(() => columns.value.map((_, index) => rows.value.some(row => typeof row[index] === 'number') && rows.value.every(row => row[index] == null || typeof row[index] === 'number')))
 const usage = computed(() => props.result?.usage || null)
 const usageSourceLabel = computed(() => ({
   provider: '供应商实测',
@@ -48,6 +49,6 @@ function toggleSort(index) {
     <div v-if="exportJob" class="export-status"><template v-if="exportJob.status==='completed'"><a href="#" @click.prevent="emit('download', exportJob)">下载 CSV（{{exportJob.row_count}} 行）</a></template><template v-else-if="exportJob.status==='failed'">导出失败<span v-if="exportJob.error">：{{exportJob.error}}</span></template><template v-else>导出中…</template></div>
     <ChartConfigurator v-if="rows.length" :table="result" />
     <div v-if="!rows.length" class="empty-result">查询成功，但没有匹配的数据。可以尝试放宽筛选条件。</div>
-    <div v-else class="table-wrap"><table><thead><tr><th v-for="(column,index) in columns" :key="column" class="sortable" @click="toggleSort(index)">{{column}}<span v-if="sortKey===index" class="sort-arrow">{{sortDir>0?' ▲':' ▼'}}</span></th></tr></thead><tbody><tr v-for="(row,index) in sortedRows" :key="index"><td v-for="(value,cell) in row" :key="cell" title="点击复制" @click="emit('copy', value)"><span class="cell-value">{{value === null || value === undefined ? '—' : value}}</span></td></tr></tbody></table></div>
+    <div v-else class="table-wrap"><table><thead><tr><th v-for="(column,index) in columns" :key="column" class="sortable" :class="{numeric: numericColumns[index]}" :aria-sort="sortKey === index ? (sortDir > 0 ? 'ascending' : 'descending') : 'none'"><button type="button" class="sort-column" @click="toggleSort(index)">{{column}}<span v-if="sortKey===index" class="sort-arrow" aria-hidden="true">{{sortDir>0?' ▲':' ▼'}}</span></button></th></tr></thead><tbody><tr v-for="(row,index) in sortedRows" :key="index"><td v-for="(value,cell) in row" :key="cell" :class="{numeric: numericColumns[cell]}" title="点击复制" @click="emit('copy', value)"><span class="cell-value">{{value === null || value === undefined ? '—' : value}}</span></td></tr></tbody></table></div>
   </section>
 </template>

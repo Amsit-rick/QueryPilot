@@ -1288,7 +1288,7 @@ class QueryApplicationService:
         step_sequence += 1
         usage = current_usage_summary()
         artifact = graph_result["state"].artifacts[0]
-        artifact["metadata"] = {**artifact["metadata"], "usage": usage}
+        artifact["metadata"] = {**artifact["metadata"], "usage": usage, "datasource_id": datasource["id"], "_export_execution": {"sql": sql, "params": dict(params), "datasource_id": datasource["id"], "trace_id": trace_id}}
         task_service.ensure_artifact(task_id=task.id, kind=artifact["kind"], name=artifact["name"], idempotency_key=artifact["idempotency_key"], metadata=artifact["metadata"])
         artifact_keys = [artifact["idempotency_key"]]
         chart_artifact = build_chart_artifact_definition(
@@ -1314,6 +1314,7 @@ class QueryApplicationService:
         actual_input_tokens, actual_output_tokens, actual_cost, usage_source = current_usage()
         write_audit(settings.audit_log_path, trace_id=trace_id, task_id=task.id, tenant_id=tenant_id, sql=sql, duration_ms=int((perf_counter() - started) * 1000), row_count=len(rows), truncated=truncated, large_result=len(rows) >= settings.large_result_row_threshold, model=runtime_model.model, prompt_version=runtime_model.prompt_version, dataset_version=context["catalog_version"], input_tokens=actual_input_tokens, output_tokens=actual_output_tokens, cost_usd=actual_cost, usage_source=usage_source, actor_id=str(identity.get("subject")), cost_backend=getattr(cost_estimate, "backend", None), cost_supported=getattr(cost_estimate, "supported", None), estimated_rows=getattr(cost_estimate, "estimated_rows", None), estimated_cost=getattr(cost_estimate, "estimated_cost", None), full_scan=getattr(cost_estimate, "full_scan", None), index_used=getattr(cost_estimate, "index_used", None))
         response = {"trace_id": trace_id, "task_id": task.id, "question": request.question, "follow_up": request.follow_up, "sql": sql, "columns": columns, "rows": rows, "row_count": len(rows), "truncated": truncated, "answer": graph_result["state"].explanation["summary"], "analysis": graph_result["state"].derived_analysis or None, "skill": resolved_context.get("skill"), "usage": usage}
+        response.update(datasource_id=datasource['id'])
         workflow_summary = skill_workflow_summary(completed_workflow)
         if workflow_summary:
             response["skill_workflow"] = workflow_summary

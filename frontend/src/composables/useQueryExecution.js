@@ -1,4 +1,4 @@
-import { ref } from 'vue'
+import { reactive, ref } from 'vue'
 import { consumeQueryStream, createQueryStreamState, QUERY_STREAM_FALLBACK_STATUSES, QueryStreamInterruptedError, QueryStreamProtocolError } from '../utils/queryStream'
 
 function newClientRequestId() {
@@ -153,7 +153,10 @@ export function useQueryExecution({api, authFetch, activeDatasource, loadTasks, 
     const pendingBranch = branchDraft.value ? {...branchDraft.value} : null
     const hasTask = Boolean(conversationTaskId.value) && !pendingBranch
     const isFollowUp = hasTask && conversationStatus.value === 'completed'
-    const turn = {
+    // Streaming callbacks retain this reference. Mutating a raw object after
+    // pushing it into a ref array bypasses Vue's proxy and leaves computed
+    // consumers (including the latest export action) cached on an older turn.
+    const turn = reactive({
       id: `local-${requestId}-${Date.now()}`,
       question: submittedQuestion,
       follow_up: isFollowUp,
@@ -161,7 +164,7 @@ export function useQueryExecution({api, authFetch, activeDatasource, loadTasks, 
       result: null,
       error: '',
       message: '',
-    }
+    })
     if (pendingBranch) {
       conversationTurns.value = []
       conversationTaskId.value = ''
@@ -327,7 +330,15 @@ export function useQueryExecution({api, authFetch, activeDatasource, loadTasks, 
   async function startExport() {
     if (!result.value?.sql && !sql.value.trim()) return
     const scope = requestScope?.capture()
-    const body = {question: result.value?.question || conversationTitle.value || 'SQL查询', sql: result.value?.sql || sql.value.trim()}
+    const body = {
+      question: result.value?.question || conversationTitle.value || 'SQL查询',
+      datasource: result.value?.datasource_id || activeDatasource.value,
+    }
+    const taskId = result.value?.task_id || conversationTaskId.value
+    if (taskId && result.value?.trace_id) {
+      body.task_id = taskId
+      body.result_trace_id = result.value.trace_id
+    } else body.sql = result.value?.sql || sql.value.trim()
     exportJob.value = {status: 'queued'}
     try {
       const response = await authFetch(`${api}/api/v1/export`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body), signal: requestScope?.signal()})

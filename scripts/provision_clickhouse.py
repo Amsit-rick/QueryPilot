@@ -56,12 +56,20 @@ def build_statements(*, database: str) -> list[str]:
             sold_at Date
         ) ENGINE = MergeTree ORDER BY id""",
         f"ALTER TABLE {db}.sales ADD COLUMN IF NOT EXISTS sold_at Date DEFAULT toDate('2026-08-15')",
-        f"ALTER TABLE {db}.sales UPDATE sold_at = addMonths(toDate('2026-08-15'), -toInt32((id - 1) % 6)) WHERE 1 SETTINGS mutations_sync = 2",
         f"INSERT INTO {db}.customers SELECT 1, '华东客户' WHERE NOT EXISTS (SELECT 1 FROM {db}.customers WHERE id = 1)",
         f"INSERT INTO {db}.customers SELECT 2, '华南客户' WHERE NOT EXISTS (SELECT 1 FROM {db}.customers WHERE id = 2)",
-        f"INSERT INTO {db}.sales SELECT 1, 1, '华东', toDecimal64(1234.56, 2), toDate('2026-06-15') WHERE NOT EXISTS (SELECT 1 FROM {db}.sales WHERE id = 1)",
-        f"INSERT INTO {db}.sales SELECT 2, 2, '华南', toDecimal64(987.65, 2), toDate('2026-07-15') WHERE NOT EXISTS (SELECT 1 FROM {db}.sales WHERE id = 2)",
-        f"INSERT INTO {db}.sales SELECT 3, 1, '华东', toDecimal64(500.00, 2), toDate('2026-08-15') WHERE NOT EXISTS (SELECT 1 FROM {db}.sales WHERE id = 3)",
+        # Provisioning is additive. Never rewrite an existing business date or
+        # put the old three-row seed back into a canonical multi-month dataset.
+        f"""INSERT INTO {db}.sales (id, customer_id, region, amount, sold_at)
+        SELECT * FROM (
+            SELECT 1 AS id, 1 AS customer_id, '华东' AS region,
+                   toDecimal64(1234.56, 2) AS amount, toDate('2026-06-15') AS sold_at
+            UNION ALL
+            SELECT 2, 2, '华南', toDecimal64(987.65, 2), toDate('2026-07-15')
+            UNION ALL
+            SELECT 3, 1, '华东', toDecimal64(500.00, 2), toDate('2026-08-15')
+        ) AS seed
+        WHERE NOT EXISTS (SELECT 1 FROM {db}.sales)""",
     ]
 
 

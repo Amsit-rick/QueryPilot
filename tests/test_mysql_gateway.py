@@ -2,6 +2,7 @@ import pytest
 
 from app.domain.data_gateway import GatewayError, GatewayQuery
 from app.gateways.mysql_gateway import MySQLGateway
+from app.gateways.postgres_gateway import PostgreSQLGateway
 
 
 class _Cursor:
@@ -15,6 +16,24 @@ class _Connection:
     def __enter__(self): return self
     def __exit__(self, *_args): return None
     def cursor(self): return _Cursor()
+
+
+@pytest.mark.parametrize('gateway_type', [MySQLGateway, PostgreSQLGateway])
+def test_schema_details_preserve_authorized_relationships_and_hide_internal_tables(gateway_type):
+    relationship = {'from_table': 'sales', 'from_columns': ['customer_id'],
+                    'to_table': 'customers', 'to_columns': ['id']}
+    gateway = gateway_type(
+        gateway_id='test', name='Test',
+        details_loader=lambda: {
+            'tables': {'sales': {'columns': ['customer_id']}, 'customers': {'columns': ['id']},
+                       'users': {'columns': ['password_hash']}},
+            'relationships': [relationship, {**relationship, 'to_table': 'users'}],
+        },
+    )
+    details = gateway.schema_details()
+    assert set(details.tables) == {'sales', 'customers'}
+    assert len(details.relationships) == 1
+    assert details.relationships[0].from_columns == ['customer_id']
 
 
 def _gateway():

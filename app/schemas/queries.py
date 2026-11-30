@@ -32,3 +32,7 @@ class QueryRequest(BaseModel):
         if all(branch_values) and (self.task_id or self.follow_up):
             raise ValueError("E_BRANCH_REQUEST_CONFLICT:分析分支不能与 task_id/follow_up 同时使用")
         return self
+
+
+class ExportRequest(QueryRequest):
+    result_trace_id: str | None = Field(default=None, min_length=1, max_length=128)

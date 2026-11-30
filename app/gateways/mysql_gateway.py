@@ -2,6 +2,7 @@ from app.mysql_db import query_connection, mysql_schema, mysql_schema_details, e
 from app.gateways.sqlite_gateway import SQLiteGateway
 from app.config import settings
 from app.guardrails import bound_query_rows, validate_sql
+from app.domain.data_gateway import GatewayRelationship, GatewaySchemaDetails
 class MySQLGateway(SQLiteGateway):
     def __init__(self,*,gateway_id,name,schema_loader=mysql_schema,details_loader=mysql_schema_details,executor=execute_mysql,connect=query_connection,allowed_tables=None):
         self.descriptor=__import__('app.domain.data_gateway',fromlist=['GatewayDescriptor']).GatewayDescriptor(gateway_id,name,'mysql','mysql'); self.load=schema_loader; self.details=details_loader; self.exec=executor; self.conn=connect; self.allowed={x.lower() for x in (allowed_tables or {'sales','customers'})}

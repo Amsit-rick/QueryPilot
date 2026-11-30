@@ -11,9 +11,18 @@ def test_build_statements_adds_monthly_demo_contract_idempotently():
     assert "CREATE TABLE IF NOT EXISTS `acceptance`.sales" in joined
     assert "sold_at Date" in joined
     assert "ADD COLUMN IF NOT EXISTS sold_at Date" in joined
-    assert "addMonths" in joined and "mutations_sync = 2" in joined
     assert "2026-06-15" in joined and "2026-08-15" in joined
     assert "WHERE NOT EXISTS" in joined
+
+
+def test_provisioning_never_rewrites_existing_sales_or_readds_legacy_seed_rows():
+    statements = build_statements(database="acceptance")
+    assert not any(" UPDATE " in statement.upper() for statement in statements)
+    inserts = [s for s in statements if s.startswith("INSERT INTO `acceptance`.sales")]
+    assert len(inserts) == 1
+    # Bootstrap all three rows together, only into an empty table. An existing
+    # canonical 48-row dataset must stay byte-for-byte unchanged on reruns.
+    assert "WHERE NOT EXISTS (SELECT 1 FROM `acceptance`.sales)" in inserts[0]
 
 
 def test_build_statements_rejects_unsafe_database_identifier():

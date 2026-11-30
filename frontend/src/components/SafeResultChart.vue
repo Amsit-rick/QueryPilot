@@ -8,7 +8,7 @@ const props = defineProps({
   table: { type: Object, required: true }
 })
 
-const palette = ['#217a68', '#d97706', '#39708e', '#a14f63', '#7661a8', '#3c7f8f', '#a6662e', '#627142']
+const palette = ['#3478df', '#bd6615', '#168778', '#8c5dcc', '#c65575', '#4c7a8c', '#9c6b32', '#698242']
 const plot = {left: 112, right: 900, top: 36, bottom: 330}
 const compactNumber = new Intl.NumberFormat('zh-CN', {notation: 'compact', maximumSignificantDigits: 5})
 const columns = computed(() => Array.isArray(props.table?.columns) ? props.table.columns : [])
@@ -138,6 +138,7 @@ function formatAxisNumber(value) { return compactNumber.format(Number(value)) }
   <div v-else-if="!hasData" class="chart-unavailable" role="status">当前预览数据不足以绘制图表，请使用表格查看结果。</div>
   <figure v-else class="safe-chart" data-testid="safe-chart">
     <figcaption><strong>{{kindLabel}}</strong><span>{{parsedSpec.reason}}</span></figcaption>
+    <small v-if="['column','line','scatter'].includes(parsedSpec.kind)" class="chart-scroll-hint">左右滑动查看完整图表</small>
     <div v-if="parsedSpec.kind === 'bar'" class="asset-bars">
       <div class="asset-bar-axis"><span></span><div><i v-for="tick in barTicks" :key="tick">{{formatAxisNumber(tick)}}</i></div><span></span></div>
       <div v-for="item in barPoints" :key="`${item.seriesName}-${item.rowIndex}-${item.label}`" class="asset-bar-row">
@@ -148,7 +149,7 @@ function formatAxisNumber(value) { return compactNumber.format(Number(value)) }
       <div class="asset-pie" :style="{background: pieBackground}" role="img" :aria-label="`${parsedSpec.x_column}占比`"></div>
       <div class="asset-legend"><div v-for="slice in pieSlices" :key="`${slice.rowIndex}-${slice.label}`"><i :style="{background: slice.color}"></i><span>{{slice.label}}</span><b>{{slice.percent.toFixed(1)}}%</b></div></div>
     </div>
-    <div v-else class="asset-plot">
+    <div v-else class="asset-plot" tabindex="0" role="region" aria-label="可横向滚动的统计图">
       <svg viewBox="0 0 960 430" preserveAspectRatio="xMidYMid meet" :aria-label="kindLabel" role="img">
         <line :x1="plot.left" :y1="plot.bottom" :x2="plot.right" :y2="plot.bottom" class="plot-axis"/><line :x1="plot.left" :y1="plot.top" :x2="plot.left" :y2="plot.bottom" class="plot-axis"/>
         <g v-for="tick in yTickValues" :key="`y-${tick}`"><line :x1="plot.left" :y1="yPosition(tick)" :x2="plot.right" :y2="yPosition(tick)" class="plot-grid"/><line :x1="plot.left - 6" :y1="yPosition(tick)" :x2="plot.left" :y2="yPosition(tick)" class="plot-axis"/><text :x="plot.left - 12" :y="yPosition(tick) + 5" text-anchor="end" class="plot-tick-label">{{formatAxisNumber(tick)}}</text></g>

@@ -17,6 +17,8 @@ router = APIRouter(prefix="/api/v1/tasks", tags=["tasks"])
 
 def _serialize(value):
     data = asdict(value)
+    if isinstance(data.get('metadata'), dict):
+        data['metadata'].pop('_export_execution', None)
     for field in ("created_at", "updated_at"):
         if data.get(field):
             data[field] = getattr(value, field).isoformat()

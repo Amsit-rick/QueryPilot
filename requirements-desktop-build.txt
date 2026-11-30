@@ -1,0 +1,2 @@
+# Optional build tooling only; not required for API or web deployments.
+pyinstaller>=6.0,<7

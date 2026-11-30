@@ -1037,6 +1037,32 @@ def test_csv_export_job(tmp_path, monkeypatch):
     assert "id,region" in download.text
 
 
+def test_parameterized_result_retains_private_export_bindings_after_restore(tmp_path, monkeypatch):
+    monkeypatch.setattr('app.main.settings.export_dir', str(tmp_path))
+    client = TestClient(app)
+    response = client.post('/api/v1/query', json={
+        'question': '参数化结果恢复', 'datasource': 'sqlite-demo',
+        'sql': 'SELECT region FROM sales WHERE region = :region', 'params': {'region': '华东'},
+    })
+    result = response.json()
+    assert not result.get('error')
+    assert 'params' not in result
+    assert result.get('datasource_id') == 'sqlite-demo'
+    restored = client.get(f"/api/v1/tasks/{result['task_id']}/conversation").json()['turns'][-1]['result']
+    assert 'params' not in restored
+    assert restored.get('datasource_id') == 'sqlite-demo'
+    detail = client.get(f"/api/v1/tasks/{result['task_id']}")
+    assert '_export_execution' not in detail.text
+    exported = client.post('/api/v1/export', json={
+        'question': '导出成功结果', 'task_id': result['task_id'], 'result_trace_id': result['trace_id'],
+        'datasource': 'sqlite-demo',
+    })
+    assert exported.status_code == 200
+    download = client.get(f"/api/v1/export/{exported.json()['job_id']}/download")
+    assert download.status_code == 200
+    assert '华东' in download.text and '华南' not in download.text
+
+
 def test_export_job_is_not_visible_to_other_tenant(monkeypatch):
     from app.auth import require_identity
     from app import main as main_module

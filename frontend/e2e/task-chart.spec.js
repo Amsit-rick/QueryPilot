@@ -102,11 +102,26 @@ test('用户可以选择图形和统计字段并立即重绘当前结果', async
   const yTickCount = await page.locator('.plot-grid').count()
   const yTickLabels = await page.locator('.plot-tick-label').evaluateAll(nodes => nodes.slice(0, 5).map(node => node.textContent))
   expect(new Set(yTickLabels.slice(0, yTickCount)).size).toBe(yTickCount)
-  const hasClippedAxisText = await page.locator('.asset-plot svg text').evaluateAll(nodes => nodes.some(node => {
-    const box = node.getBBox()
-    return box.x < 0 || box.y < 0 || box.x + box.width > 960 || box.y + box.height > 430
-  }))
-  expect(hasClippedAxisText).toBe(false)
+  // Compare rendered coordinates: getBBox() ignores the axis title's rotation.
+  const renderedAxisTextOverflows = svg => {
+    const viewport = svg.getBoundingClientRect()
+    return [...svg.querySelectorAll('text')].some(node => {
+      const box = node.getBoundingClientRect()
+      return box.left < viewport.left - 0.5 || box.top < viewport.top - 0.5
+        || box.right > viewport.right + 0.5 || box.bottom > viewport.bottom + 0.5
+    })
+  }
+  const plot = page.locator('.asset-plot svg')
+  expect(await plot.evaluate(renderedAxisTextOverflows)).toBe(false)
+  // Negative control: a real off-canvas label must still be detected.
+  const label = page.locator('.plot-tick-label').first()
+  const originalX = await label.getAttribute('x')
+  try {
+    await label.evaluate(node => node.setAttribute('x', '-10000'))
+    expect(await plot.evaluate(renderedAxisTextOverflows)).toBe(true)
+  } finally {
+    await label.evaluate((node, value) => node.setAttribute('x', value), originalX)
+  }
   await page.getByTestId('chart-y-select').selectOption('units')
   await expect(page.locator('.plot-line')).toBeVisible()
   await expect(page.locator('.plot-axis-label')).toHaveCount(2)

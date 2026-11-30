@@ -290,6 +290,8 @@ GitHub Actions 持续执行：
 | 文档 | 内容 |
 |---|---|
 | [`docs/local-start.md`](docs/local-start.md) | Windows 安装、启动和故障排查 |
+| [`docs/desktop-client-plan.md`](docs/desktop-client-plan.md) | Windows 桌面客户端任务、进度和验收边界 |
+| [`docs/desktop-client.md`](docs/desktop-client.md) | 桌面启动器、同源工作台和本机后端构建使用说明 |
 | [`docs/api-test-guide.md`](docs/api-test-guide.md) | API 字段、权限和测试流程 |
 | [`docs/schema-retrieval.md`](docs/schema-retrieval.md) | 千表级 Schema 召回与关系路径规划 |
 | [`docs/query-cost-and-relationships.md`](docs/query-cost-and-relationships.md) | EXPLAIN 成本门禁、主外键与人工关系目录 |

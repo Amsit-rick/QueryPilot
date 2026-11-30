@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 from fastapi.responses import FileResponse, StreamingResponse
 from pathlib import Path
 from .config import settings
+from .desktop_web_ui import install_web_ui
 from .db import execute_readonly, schema
 from .guardrails import QueryError, validate_sql
 from .llm import ModelConfigurationError, generate_sql
@@ -76,6 +77,8 @@ from datetime import datetime, timedelta, timezone
 from pydantic import BaseModel
 from contextlib import asynccontextmanager
 from .startup_checks import validate_production_config
+from .services.export_execution_service import execute_export_query, resolve_export_source
+from .schemas.queries import ExportRequest
 
 
 def _gateway_http_exception(exc: GatewayError) -> HTTPException:
@@ -764,6 +767,7 @@ def _complete_approval_task(item: dict, identity: dict, approval_id: str, sql: s
     if not task or task.status != "approval_required":
         raise ValueError("E_APPROVAL_TASK_STATE:关联任务不存在或状态不允许审批完成")
     steps = task_service.repository.list_steps(task_id)
+    result_trace_id = next((step.output.get('trace_id', '') for step in reversed(steps) if step.kind == 'understand_question'), '')
     follow_up = _latest_turn_is_follow_up(task_service, task_id)
     sequence = max((step.sequence for step in steps), default=-1) + 1
     task_service.resolve_approval_step(task_id=task_id, status="completed", output={"approval_id": approval_id, "approver_id": str(identity.get("subject", ""))})
@@ -787,7 +791,7 @@ def _complete_approval_task(item: dict, identity: dict, approval_id: str, sql: s
         columns,
         rows,
         source_truncated=truncated,
-        extra_metadata={"data_scope": "redacted"},
+        extra_metadata={"data_scope": "redacted", "datasource_id": item.get("datasource_id", ""), "_export_execution": {"sql": sql, "params": dict(item.get("params") or {}), "datasource_id": item.get("datasource_id", ""), "trace_id": result_trace_id}},
     )
     artifact_key = f"{task_id}:table:approval-result:{approval_id}" if follow_up else f"{task_id}:table:approval-result"
     task_service.ensure_artifact(task_id=task_id, kind="table", name="审批查询结果", idempotency_key=artifact_key, metadata=preview)
@@ -914,29 +918,40 @@ def delete_session(session_id: str, identity: dict = Depends(require_identity)):
     if str(identity.get("subject", "")).isdigit(): delete_query(int(identity["subject"]), identity["tenant_id"], session_id)
     return {"status": "ok"}
 
-def _run_export(job_id: str, sql: str, params: dict, datasource: dict):
+async def _run_export(job_id: str, sql: str, params: dict, datasource: dict, identity: dict):
     try:
-        columns, rows, _ = execute_datasource(datasource, sql, params, settings.max_rows, 0)
+        columns, rows = await execute_export_query(
+            sql=sql, params=params, datasource_id=datasource['id'], identity=identity,
+            execute_query=get_query_application_service().execute,
+            load_user=get_user_by_id, auth_enabled=settings.auth_enabled,
+        )
         path, count = write_csv(columns, rows, settings.export_dir)
         EXPORT_JOBS[job_id] = {**EXPORT_JOBS.get(job_id, {}), "status": "completed", "path": path, "row_count": count}
         if settings.auth_enabled and EXPORT_JOBS[job_id].get("persisted"):
             try: db_update_export(job_id, status="completed", file_path=path, row_count=count)
             except Exception: pass
     except Exception as exc:
-        EXPORT_JOBS[job_id] = {**EXPORT_JOBS.get(job_id, {}), "status": "failed", "error": str(exc)}
+        error = exc.code if isinstance(exc, QueryError) else 'E_EXPORT_FAILED'
+        EXPORT_JOBS[job_id] = {**EXPORT_JOBS.get(job_id, {}), "status": "failed", "error": error}
         if settings.auth_enabled and EXPORT_JOBS.get(job_id, {}).get("persisted"):
-            try: db_update_export(job_id, status="failed", error_message=str(exc))
+            try: db_update_export(job_id, status="failed", error_message=error)
             except Exception: pass
 
 @app.post("/api/v1/export")
-async def create_export(request: QueryRequest, background_tasks: BackgroundTasks, identity: dict = Depends(require_export_access)):
+async def create_export(request: ExportRequest, background_tasks: BackgroundTasks, identity: dict = Depends(require_export_access)):
+    if request.require_approval:
+        raise HTTPException(status_code=409, detail={"code": "E_EXPORT_APPROVAL_REQUIRED", "message": "请先提交查询审批；未批准的导出请求不会生成文件"})
     _cleanup_export_jobs()
-    datasource = get_datasource(request.datasource or settings.default_datasource)
+    try:
+        source = resolve_export_source(request, identity, get_task_service().detail)
+    except QueryError as error:
+        raise HTTPException(status_code=404 if error.code == 'E_EXPORT_RESULT_NOT_FOUND' else 409, detail={"code": error.code, "message": str(error)}) from error
+    datasource = get_datasource(source['datasource'] or settings.default_datasource)
     if not datasource or not role_can_use(identity, datasource):
         raise HTTPException(status_code=403, detail="无权访问该数据源")
     current_schema = datasource_schema(datasource)
     sql = apply_policy(
-        validate_sql(request.sql or "", current_schema, settings.max_sql_length, dialect=datasource.get("backend", "sqlite"), max_params=settings.max_params),
+        validate_sql(source['sql'], current_schema, settings.max_sql_length, dialect=datasource.get("backend", "sqlite"), max_params=settings.max_params),
         {**identity, "datasource": datasource["id"]},
         dialect=datasource.get("backend", "sqlite"),
     )
@@ -944,7 +959,7 @@ async def create_export(request: QueryRequest, background_tasks: BackgroundTasks
     job_id = str(uuid4()); EXPORT_JOBS[job_id] = {"status": "queued", "created_at": time(), "user_id": int(identity["subject"]) if str(identity.get("subject", "")).isdigit() else None, "tenant_id": identity.get("tenant_id"), "persisted": False, "replay_policy": replay_policy}
     if settings.auth_enabled:
         try:
-            db_create_export(job_id, EXPORT_JOBS[job_id]["user_id"], identity.get("tenant_id"), datasource["id"], sql, request.params, datetime.now(timezone.utc) + timedelta(seconds=settings.export_job_ttl_seconds))
+            db_create_export(job_id, EXPORT_JOBS[job_id]["user_id"], identity.get("tenant_id"), datasource["id"], sql, source['params'], datetime.now(timezone.utc) + timedelta(seconds=settings.export_job_ttl_seconds))
             EXPORT_JOBS[job_id]["persisted"] = True
         except Exception:
             pass
@@ -958,7 +973,7 @@ async def create_export(request: QueryRequest, background_tasks: BackgroundTasks
             except Exception: pass
             raise HTTPException(status_code=503, detail="导出队列不可用")
     else:
-        background_tasks.add_task(_run_export, job_id, sql, request.params, datasource)
+        background_tasks.add_task(_run_export, job_id, sql, source['params'], datasource, dict(identity))
     return {"job_id": job_id, "status": "queued", "replay_policy": replay_policy}
 
 @app.get("/api/v1/export/{job_id}")
@@ -1007,3 +1022,7 @@ def retry_export_dead_letter(job_id: str, identity: dict = Depends(require_ident
         raise
     except Exception as exc:
         raise HTTPException(status_code=503, detail="死信队列不可用") from exc
+
+
+# Register after APIs: the SPA must not hide missing API paths or auth errors.
+install_web_ui(app, lambda: settings.web_ui_dir)

@@ -1,9 +1,11 @@
 <script setup>
-import { computed, provide, ref, watch, onMounted } from 'vue'
+import { computed, provide, ref, watch, onMounted, onUnmounted } from 'vue'
+import { createServiceReadinessMonitor } from './lib/serviceReadiness.mjs'
 import { useRoute, useRouter } from 'vue-router'
 import { viewPaths } from './router'
 import LoginPanel from './components/LoginPanel.vue'
 import WorkspaceSidebar from './components/WorkspaceSidebar.vue'
+import { useAppearance } from './composables/useAppearance'
 import { appContextKey, skillEvaluationKey } from './appContext'
 import { useApiClient } from './composables/useApiClient'
 import { useTasks } from './composables/useTasks'
@@ -20,6 +22,7 @@ import { useModelOperations } from './composables/useModelOperations'
 import { useMcpServers } from './composables/useMcpServers'
 import { useSkillReleases } from './composables/useSkillReleases'
 import { useProactiveAnalysis } from './composables/useProactiveAnalysis'
+const { appearance, appearanceLabel, cycleAppearance } = useAppearance()
 const inspectorOpen = ref(false); const apiOnline = ref(false); const token = ref(''); const copied = ref('')
 const route = useRoute(); const router = useRouter(); const view = computed(() => route.meta.view || 'query')
 const requestScope = useRequestScope()
@@ -39,7 +42,16 @@ const { username, password, profile, displayName, profileError, profileMsg, logi
 const { sessions, password: pwd, passwordError: pwdError, passwordMessage: pwdMsg, changePassword, loadDevices, revokeDevice, revokeAllDevices } = useAccountManagement({api, authFetch, logout, queryError: error})
 const canExport = computed(() => (profile.value?.roles || []).some(r => ['admin', 'analyst'].includes(r)))
 const activeDsName = computed(() => datasources.value.find(d => d.id === activeDs.value)?.name || activeDs.value || '—')
-async function checkApi() { try { const response = await fetch(`${api}/health`); apiOnline.value = response.ok } catch { apiOnline.value = false } }
+const serviceReadinessMonitor = createServiceReadinessMonitor({
+  base: api,
+  onChange(status) {
+    apiOnline.value = status.ready
+  },
+})
+function checkApi() {
+  serviceReadinessMonitor.start()
+}
+onUnmounted(() => serviceReadinessMonitor.stop())
 checkApi()
 onMounted(initialize)
 async function loadAuthenticatedData(identity){ if(route.meta.admin && !identity?.roles?.includes('admin')) await router.replace('/workspace'); await loadDatasources(); await loadTasks(); if(view.value!=='tasks') await loadViewData(view.value) }
@@ -55,9 +67,9 @@ async function copyText(text){ try { await navigator.clipboard.writeText(String(
 provide(appContextKey, { question, sql, loading, error, result, inspectorOpen, apiOnline, requireApproval, approvalNotice, exportJob, conversationTaskId, conversationStatus, conversationTitle, conversationTurns, conversationLoading, conversationError, branchDraft, branchOrigin, branchFamily, branchFamilyLoading, api, activeDs, activeDsName, canExport, datasources, dsSchema, dsTestResult, tasks, taskDetail, taskError, taskLoading, approvals, approvalError, approvalBusy, semantics, semanticDatasource, semanticDraft, semanticEditingId, semanticError, semanticLoading, semanticBusy, semanticHistory, semanticHistoryId, gateways, gatewayState, gatewayError, gatewayLoading, modelProviders,promptVersions,modelRuntime,providerDraft,providerEditingId,promptDraft,modelOpsError,modelOpsLoading,modelOpsBusy, mcpServers,mcpDraft,mcpEditingId,mcpError,mcpLoading,mcpBusyId,mcpCallDraft,mcpCallResult,mcpCallBusy, skillCatalog,skillVersions,skillReleaseDraft,skillCanaryPercent,skillPreviewSubject,skillPreviewResult,skillImportDraft,skillImportPreview,skillImportResult,skillReleaseError,skillReleaseLoading,skillReleaseBusyId, proactiveStatus,proactivePlans,proactiveRuns,proactiveDraft,proactiveError,proactiveLoading,proactiveBusyId, users, newUser, userError, grantUser, grants, newGrant, grantError, grantColumns, policyDatasource, policyRole, rolePolicy, policySchema, policyError, policyBusy, profile, displayName, profileError, profileMsg, sessions, pwd, pwdError, pwdMsg, onQuestionEdit, beginBranch, cancelBranchDraft, query, cancelQuery, resumeConversation, resumeTaskConversation, openView, newQuery, usePrompt, startExport, downloadExport, copyText, loadTask, followUpTask, submitTaskFeedback, testDs, refreshDs, browseDs, loadApprovals, decideApproval, loadSemantics, selectSemanticDatasource, editSemantic, cancelSemanticEdit, saveSemantic, removeSemantic, loadSemanticHistory, loadGateways, refreshGatewayHealth, testGateway, loadGatewaySchema, selectGatewayTable, previewGateway, loadModelOperations,editProvider,cancelProviderEdit,saveProvider,patchProvider,checkProviderHealth,savePromptVersion,activatePrompt, loadMcpServers,editMcpServer,cancelMcpEdit,saveMcpServer,patchMcpServer,rotateMcpCredentials,checkMcpHealth,removeMcpServer,selectMcpCallServer,invokeMcpTool, loadSkillReleases,selectSkill,createSkillDraft,startSkillCanary,publishSkillVersion,rollbackSkillVersion,previewSkillResolution,selectSkillImportFile,previewSkillImport,confirmSkillImport, loadProactiveAnalysis,createProactivePlan,transitionProactivePlan,loadProactiveRuns, createUser, toggleUser, changeRole, resetUserPassword, openGrants, removeUser, selectGrantDatasource, addGrant, removeGrant, selectPolicyDatasource, selectPolicyRole, togglePolicyTable, togglePolicyColumn, setPolicyMask, saveRolePolicy, changePassword, revokeDevice, revokeAllDevices, updateProfile })
 </script>
 <template>
-  <LoginPanel v-if="!token" v-model:username="username" v-model:password="password" :error="loginError" :loading="loginLoading" @submit="login" />
+  <LoginPanel v-if="!token" :appearance="appearance" :appearance-label="appearanceLabel" @change-appearance="cycleAppearance" v-model:username="username" v-model:password="password" :error="loginError" :loading="loginLoading" @submit="login" />
   <div v-else class="shell" :class="{compact: view !== 'query', 'console-open': inspectorOpen && view === 'query'}">
-    <WorkspaceSidebar :view="view" :profile="profile" :datasources-count="datasources.length" :tasks="tasks" @navigate="openView" @resume-task="resumeTaskConversation" @new-query="newQuery" @logout="logout()" />
+    <WorkspaceSidebar :appearance="appearance" :appearance-label="appearanceLabel" @change-appearance="cycleAppearance" :view="view" :profile="profile" :datasources-count="datasources.length" :tasks="tasks" @navigate="openView" @resume-task="resumeTaskConversation" @new-query="newQuery" @logout="logout()" />
 
     <RouterView />
 

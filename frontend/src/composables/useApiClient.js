@@ -1,4 +1,10 @@
-const defaultApiBase = import.meta.env.VITE_API_URL || (import.meta.env.DEV ? '' : 'http://127.0.0.1:8000')
+import { resolveApiBase } from './apiBase.mjs'
+
+const defaultApiBase = resolveApiBase({
+  document: globalThis.document,
+  configured: import.meta.env.VITE_API_URL,
+  development: import.meta.env.DEV,
+})
 
 export function useApiClient(token) {
   let refreshPromise = null

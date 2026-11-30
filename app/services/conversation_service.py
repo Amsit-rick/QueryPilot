@@ -90,6 +90,7 @@ def build_task_conversation(detail: Mapping[str, Any]) -> dict[str, Any]:
             "question": turn["question"],
             "follow_up": turn["follow_up"],
             "sql": turn["sql"],
+            "datasource_id": metadata.get("datasource_id") or _value(task, "datasource_id", ""),
             "columns": columns,
             "rows": rows,
             "row_count": row_count,

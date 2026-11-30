@@ -322,12 +322,18 @@ ALTER SESSION SET CONTAINER = {pdb_name};
 COMMIT;
 EXIT SUCCESS
 """
+    # SQL*Plus must decode exactly the bytes sent on stdin. Windows' inherited
+    # NLS_LANG may be GBK even when Python UTF-8 mode is enabled, permanently
+    # corrupting Chinese literals. Scope this override to the child only.
+    environment = {**os.environ, "NLS_LANG": ".AL32UTF8"}
     subprocess.run(
         [str(sqlplus), "-S", "/ as sysdba"],
         input=script,
         check=True,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        env=environment,
     )
 
 

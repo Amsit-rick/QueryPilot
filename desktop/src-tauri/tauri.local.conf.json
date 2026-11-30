@@ -1,0 +1,5 @@
+{
+  "bundle": {
+    "resources": { "../resources/backend/querypilot-backend/": "backend/" }
+  }
+}

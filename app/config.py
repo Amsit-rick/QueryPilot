@@ -5,6 +5,7 @@ from pydantic import Field
 
 
 class Settings(BaseSettings):
+    web_ui_dir: str = ""
     model_api_key: str = ""
     model_base_url: str = "https://api.deepseek.com"
     model_name: str = "deepseek-chat"
